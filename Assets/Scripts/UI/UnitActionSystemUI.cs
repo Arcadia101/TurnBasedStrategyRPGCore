@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
 using TMPro;
-
-
 
 public class UnitActionSystemUI : MonoBehaviour
 {
@@ -12,10 +9,8 @@ public class UnitActionSystemUI : MonoBehaviour
     [SerializeField] private Transform actionButtonContainerTransform;
     [SerializeField] private TextMeshProUGUI actionPointsText;
     [SerializeField] private TextMeshProUGUI movePointsText;
-    
-    
+
     private List<ActionButtonUI> actionButtonUIList;
-    
     private Unit selectedUnit;
 
     private void Awake()
@@ -30,43 +25,59 @@ public class UnitActionSystemUI : MonoBehaviour
         UnitActionSystem.Instance.OnActionStarted += UnitActionSystem_OnActionStarted;
         TurnSystem.Instance.OnTurnChanged += TurnSystem_OnTurnChanged;
         Unit.OnAnyActionPointsChanged += Unit_OnAnyActionPointsChanged;
-        
+
         UpdateActionAndMovePoints();
         CreateUnitActionButtons();
         UpdateSelectedVisual();
     }
 
+    private void OnDestroy()
+    {
+        if (UnitActionSystem.Instance != null)
+        {
+            UnitActionSystem.Instance.OnSelectedUnitChanged -= UnitActionSystem_OnSelectedUnitChanged;
+            UnitActionSystem.Instance.OnSelectedActionChanged -= UnitActionSystem_OnSelectedActionChanged;
+            UnitActionSystem.Instance.OnActionStarted -= UnitActionSystem_OnActionStarted;
+        }
+        if (TurnSystem.Instance != null)
+        {
+            TurnSystem.Instance.OnTurnChanged -= TurnSystem_OnTurnChanged;
+        }
+        Unit.OnAnyActionPointsChanged -= Unit_OnAnyActionPointsChanged;
+    }
+
     private void CreateUnitActionButtons()
     {
-        // Limpiamos los botones anteriores
         foreach (Transform buttonTransform in actionButtonContainerTransform)
         {
             Destroy(buttonTransform.gameObject);
         }
         actionButtonUIList.Clear();
-        
+
         selectedUnit = UnitActionSystem.Instance.GetSelectedUnit();
 
-        // Si no hay unidad seleccionada, apagamos la UI y no intentamos crear botones
         if (selectedUnit == null)
         {
             actionButtonContainerTransform.gameObject.SetActive(false);
-            actionPointsText.gameObject.SetActive(false);
-            movePointsText.gameObject.SetActive(false);
+            if (actionPointsText != null) actionPointsText.gameObject.SetActive(false);
+            if (movePointsText != null) movePointsText.gameObject.SetActive(false);
             return;
         }
 
-        // Si hay una unidad, encendemos la UI y creamos sus botones
         actionButtonContainerTransform.gameObject.SetActive(true);
-        actionPointsText.gameObject.SetActive(true);
-        movePointsText.gameObject.SetActive(true);
+        if (actionPointsText != null) actionPointsText.gameObject.SetActive(true);
+        if (movePointsText != null) movePointsText.gameObject.SetActive(true);
+
+        bool isToroid = selectedUnit.GetCurrentGridType() == GridType.Toroid;
 
         foreach (BaseAction baseAction in selectedUnit.GetBaseActionArray())
         {
+            // #15: En Introspeccion (Toroidal) el Arconte no usa Confrontar (usa Evitar para atar nudos)
+            if (isToroid && baseAction is ConfrontAction) continue;
+
             Transform actionButtonTransform = Instantiate(actionButtonPrefab, actionButtonContainerTransform);
             ActionButtonUI actionButtonUI = actionButtonTransform.GetComponent<ActionButtonUI>();
             actionButtonUI.SetBaseAction(baseAction);
-            
             actionButtonUIList.Add(actionButtonUI);
         }
     }
@@ -77,7 +88,7 @@ public class UnitActionSystemUI : MonoBehaviour
         UpdateSelectedVisual();
         UpdateActionAndMovePoints();
     }
-    
+
     private void UnitActionSystem_OnSelectedActionChanged(object sender, EventArgs e)
     {
         UpdateSelectedVisual();
@@ -87,9 +98,9 @@ public class UnitActionSystemUI : MonoBehaviour
     {
         UpdateActionAndMovePoints();
     }
+
     private void UpdateSelectedVisual()
     {
-        // Seguro por si acaso se llama y no hay unidad
         if (UnitActionSystem.Instance.GetSelectedUnit() == null) return;
 
         foreach (ActionButtonUI actionButtonUI in actionButtonUIList)
@@ -100,21 +111,19 @@ public class UnitActionSystemUI : MonoBehaviour
 
     private void UpdateActionAndMovePoints()
     {
-        Unit selectedUnit = UnitActionSystem.Instance.GetSelectedUnit();
-        
-        // Evitamos el NullReferenceException si deseleccionamos a la unidad
-        if (selectedUnit == null) return;
-        
-        actionPointsText.text = "Action Points: " + selectedUnit.GetActionPoints().ToString();
-        movePointsText.text = "Move Points: " + selectedUnit.GetMovePoints().ToString();
+        Unit current = UnitActionSystem.Instance.GetSelectedUnit();
+        if (current == null) return;
 
+        // #11: Renombrado a terminologia de Henosis (Gestos e Impulsos)
+        if (actionPointsText != null) actionPointsText.text = "Gestos: " + current.GetActionPoints();
+        if (movePointsText != null) movePointsText.text = "Impulsos: " + current.GetMovePoints();
     }
 
     private void TurnSystem_OnTurnChanged(object sender, EventArgs e)
     {
         UpdateActionAndMovePoints();
     }
-    
+
     private void Unit_OnAnyActionPointsChanged(object sender, EventArgs e)
     {
         UpdateActionAndMovePoints();

@@ -809,12 +809,11 @@ GameObject:
   - component: {fileID: 6536924919189268003}
   - component: {fileID: 9182409222316314108}
   - component: {fileID: 3884391607846025773}
-  - component: {fileID: 5369258130610472144}
+  - component: {fileID: 4938276492777166032}
   - component: {fileID: 1605937745382352134}
   - component: {fileID: 3738441792369573426}
   - component: {fileID: 3423633156608136033}
   - component: {fileID: 1804955146152787093}
-  - component: {fileID: 4938276492777166032}
   - component: {fileID: 3486708029221301011}
   m_Layer: 7
   m_Name: Unit
@@ -915,7 +914,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MoveAction
   ActionPointsCost: 1
   maxMoveDistance: 1
---- !u!114 &5369258130610472144
+--- !u!114 &4938276492777166032
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -924,18 +923,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 6314060414634135025}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7811c9ee5b61ec0428692e5a5d462ab0, type: 3}
+  m_Script: {fileID: 11500000, guid: 7add7d875f15dab44ac2d93045365d48, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ShootAction
+  m_EditorClassIdentifier: Assembly-CSharp::RotateEnergyAction
   ActionPointsCost: 1
-  obstaclesLayerMask:
-    serializedVersion: 2
-    m_Bits: 256
-  maxShootDistance: 7
-  aimingTime: 1.5
-  shootTime: 0.1
-  cooloffTime: 0.5
-  rotateSpeed: 10
 --- !u!65 &1605937745382352134
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -996,19 +987,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6bb6769f1eaf434dabbd66b81aa94549, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EvadeAction
-  ActionPointsCost: 1
---- !u!114 &4938276492777166032
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6314060414634135025}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7add7d875f15dab44ac2d93045365d48, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RotateEnergyAction
   ActionPointsCost: 1
 --- !u!114 &3486708029221301011
 MonoBehaviour:

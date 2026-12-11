@@ -3,24 +3,24 @@ using UnityEngine;
 
 public enum CombatInteractionType
 {
-    Confrontation, // Ataque / Aumentar nudos
-    Evade    // Curar / Disminuir nudos en Toroidal
+    Confrontation, // Desatar / Disminuir nudos hacia 0 (Arquetopia)
+    Evade          // Atar / Aumentar nudos hacia Max (Materializacion)
 }
 
 public class CombatDuelSession : MonoBehaviour
 {
     public static CombatDuelSession Instance { get; private set; }
 
-    // Eventos del Ciclo de Duelo
     public event Action<Unit, Unit, CombatInteractionType> OnDuelStarted;
-    public event Action<Unit, Unit> OnRoundPrepared; // Despliega la UI de selección de gestos
-    public event Action<CombatClashResult> OnClashResolved; // Notifica el resultado del impacto a la UI/Animación
+    public event Action<Unit, Unit> OnRoundPrepared;
+    public event Action<CombatClashResult> OnClashResolved;
     public event Action OnDuelEnded;
 
     private Unit activeAttacker;
     private Unit activeDefender;
     private CombatInteractionType currentInteractionType;
     private bool isDuelActive;
+    private int currentRoundCount;
 
     public struct CombatClashResult
     {
@@ -40,40 +40,32 @@ public class CombatDuelSession : MonoBehaviour
         Instance = this;
     }
 
-    /// <summary>
-    /// Inicia el encuentro de combate
-    /// </summary>
     public void StartDuel(Unit attacker, Unit defender, CombatInteractionType interactionType)
     {
         activeAttacker = attacker;
         activeDefender = defender;
         currentInteractionType = interactionType;
         isDuelActive = true;
+        currentRoundCount = 0;
 
         OnDuelStarted?.Invoke(activeAttacker, activeDefender, currentInteractionType);
         PrepareNextRound();
     }
 
-    /// <summary>
-    /// Prepara la selección de habilidades para la siguiente ronda del duelo
-    /// </summary>
     public void PrepareNextRound()
     {
         if (!isDuelActive) return;
 
-        // Verificamos si alguno ya llegó a un límite (0 o Max) antes de abrir selección
         if (IsAnyCombatantAtBoundary())
         {
             EndDuel();
             return;
         }
 
+        currentRoundCount++;
         OnRoundPrepared?.Invoke(activeAttacker, activeDefender);
     }
 
-    /// <summary>
-    /// Resuelve el intercambio entre el atacante y el defensor (o pase del defensor si es null)
-    /// </summary>
     public void ResolveGestureClash(RuntimeGesture attackerRuntimeGesture, RuntimeGesture defenderRuntimeGesture)
     {
         if (!isDuelActive || attackerRuntimeGesture == null || !attackerRuntimeGesture.HasUses())
@@ -90,7 +82,7 @@ public class CombatDuelSession : MonoBehaviour
         int defPower = 0;
         bool mitigated = false;
 
-        // 2. Evaluar respuesta del defensor
+        // 2. Evaluar respuesta del defensor (si es null / Desamparo, recibe dano completo)
         if (defenderRuntimeGesture != null && defenderRuntimeGesture.HasUses())
         {
             defenderRuntimeGesture.ConsumeUse();
@@ -98,19 +90,20 @@ public class CombatDuelSession : MonoBehaviour
             mitigated = true;
         }
 
-        // 3. Cálculo de afectación neta (mitigación por choque de fuerzas)
+        // 3. Calculo de afectacion neta
         int netAffectation = Mathf.Max(0, atkPower - (defPower / 2));
 
+        // #6: Confrontar = DESATAR (Release -> baja hacia 0). Evitar = ATAR (Restrain -> sube hacia Max).
         HealthSystem targetHealth = activeDefender.GetComponent<HealthSystem>();
         if (targetHealth != null)
         {
             if (currentInteractionType == CombatInteractionType.Confrontation)
             {
-                targetHealth.Restrain(netAffectation);
+                targetHealth.Release(netAffectation);
             }
             else if (currentInteractionType == CombatInteractionType.Evade)
             {
-                targetHealth.Release(netAffectation);
+                targetHealth.Restrain(netAffectation);
             }
         }
 
@@ -124,15 +117,81 @@ public class CombatDuelSession : MonoBehaviour
         };
         OnClashResolved?.Invoke(result);
 
-        // 5. Verificación de corte forzoso por cambio de ánimo o falta de usos
-        if (IsAnyCombatantAtBoundary() || !attackerRuntimeGesture.HasUses())
+        // 5. Corte forzoso si llego a un limite o el atacante no tiene mas usos
+        if (IsAnyCombatantAtBoundary() || !HasAnyAvailableGesture(activeAttacker))
         {
             EndDuel();
         }
     }
 
+    // #17: Heuristica de la IA para decidir si continua o termina la confrontacion
+    public bool ShouldEnemyContinueDuel()
+    {
+        if (!isDuelActive || activeAttacker == null || activeDefender == null) return false;
+        if (!activeAttacker.IsEnemy()) return false;
+        if (IsAnyCombatantAtBoundary()) return false;
+
+        int aiTotalPV = GetTotalRemainingPV(activeAttacker);
+        if (aiTotalPV <= 0) return false;
+
+        int playerTotalPV = GetTotalRemainingPV(activeDefender);
+
+        HealthSystem defHealth = activeDefender.GetComponent<HealthSystem>();
+        float defKnotsRatio = defHealth != null && defHealth.GetMaxHealth() > 0
+            ? (float)defHealth.GetHealth() / defHealth.GetMaxHealth()
+            : 1f;
+
+        // Si el jugador esta en Desamparo (0 PV), la IA aprovecha hasta 3 rondas seguidas
+        if (playerTotalPV <= 0)
+        {
+            return currentRoundCount < 3;
+        }
+
+        // Si el objetivo esta cerca de desatarse por completo (<= 30% nudos), la IA presiona
+        if (defKnotsRatio <= 0.30f && currentRoundCount < 4)
+        {
+            return true;
+        }
+
+        int turnNumber = TurnSystem.Instance != null ? TurnSystem.Instance.GetTurnNumber() : 1;
+        bool isEvenTurnBeforeRecharge = (turnNumber % 2 == 0);
+
+        // En turno par (justo antes de recargar PV) o con ventaja de PV, continua hasta 2-3 rondas
+        int maxRounds = (isEvenTurnBeforeRecharge || aiTotalPV > playerTotalPV) ? 3 : 2;
+        return currentRoundCount < maxRounds;
+    }
+
+    public static bool HasAnyAvailableGesture(Unit unit)
+    {
+        if (unit == null) return false;
+        HealthSystem hs = unit.GetComponent<HealthSystem>();
+        if (hs == null) return false;
+
+        foreach (RuntimeGesture g in hs.GetRuntimeGestures())
+        {
+            if (g != null && g.HasUses()) return true;
+        }
+        return false;
+    }
+
+    public static int GetTotalRemainingPV(Unit unit)
+    {
+        if (unit == null) return 0;
+        HealthSystem hs = unit.GetComponent<HealthSystem>();
+        if (hs == null) return 0;
+
+        int total = 0;
+        foreach (RuntimeGesture g in hs.GetRuntimeGestures())
+        {
+            if (g != null) total += g.GetCurrentUses();
+        }
+        return total;
+    }
+
     private bool IsAnyCombatantAtBoundary()
     {
+        if (activeAttacker == null || activeDefender == null) return true;
+
         HealthSystem atkHealth = activeAttacker.GetComponent<HealthSystem>();
         HealthSystem defHealth = activeDefender.GetComponent<HealthSystem>();
 
@@ -141,19 +200,21 @@ public class CombatDuelSession : MonoBehaviour
 
         return atkBoundary || defBoundary;
     }
-    
-    // Finaliza la sesión de combate y descuenta el AP formal
+
     public void EndDuel()
     {
         if (!isDuelActive) return;
 
         isDuelActive = false;
-
         OnDuelEnded?.Invoke();
 
         activeAttacker = null;
         activeDefender = null;
+        currentRoundCount = 0;
     }
 
     public bool IsDuelActive() => isDuelActive;
+    public Unit GetActiveAttacker() => activeAttacker;
+    public Unit GetActiveDefender() => activeDefender;
+    public CombatInteractionType GetCurrentInteractionType() => currentInteractionType;
 }

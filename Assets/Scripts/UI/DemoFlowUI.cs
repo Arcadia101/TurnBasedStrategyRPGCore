@@ -7,19 +7,20 @@ using UnityEngine.UI;
 
 public class DemoFlowUI : MonoBehaviour
 {
-    [Header("Indicador de Pool de Relacion")]
+    [Header("Indicador de Pool y Victoria")]
     [SerializeField] private TextMeshProUGUI poolCounterText;
+    [SerializeField] private TextMeshProUGUI victoryCounterText;
 
-    [Header("Banner de Cambio de Animo (Toast)")]
+    [Header("Banner de Cambio de Animo / Defigia (Toast)")]
     [SerializeField] private GameObject moodToastRoot;
     [SerializeField] private TextMeshProUGUI moodToastText;
-    [SerializeField] private float toastDuration = 2.8f;
+    [SerializeField] private float toastDuration = 3.0f;
 
     [Header("Prompt Contextual (Rotar / Apuntar)")]
     [SerializeField] private GameObject contextPromptRoot;
     [SerializeField] private TextMeshProUGUI contextPromptText;
 
-    [Header("Panel de Pausa / Fin de Demo")]
+    [Header("Panel de Pausa / Victoria / Derrota")]
     [SerializeField] private GameObject pauseOverlayRoot;
     [SerializeField] private TextMeshProUGUI pauseTitleText;
     [SerializeField] private Button resumeButton;
@@ -48,30 +49,37 @@ public class DemoFlowUI : MonoBehaviour
         {
             RelationshipPoolManager.Instance.OnPoolUpdated += HandlePoolUpdated;
             RelationshipPoolManager.Instance.OnUnitMoodChanged += HandleUnitMoodChanged;
-            RelationshipPoolManager.Instance.OnPoolExhausted += HandlePoolExhausted;
+            RelationshipPoolManager.Instance.OnVictoryCountersUpdated += HandleVictoryCountersUpdated;
+            RelationshipPoolManager.Instance.OnMatchEnded += HandleMatchEnded;
 
             HandlePoolUpdated(
                 RelationshipPoolManager.Instance.GetRemainingPoolCount(),
                 RelationshipPoolManager.Instance.GetInitialPoolSize()
             );
+            HandleVictoryCountersUpdated(RelationshipPoolManager.Instance.GetVictoryCounters());
         }
+
+        TalismoriaUnit.OnAnyTalismoriaConvertedToDefigia += HandleDefigiaCreated;
+        TalismoriaUnit.OnAnyTalismoriaSentToArquetopia += HandleTalismoriaReturnedToPool;
     }
 
     private void OnDestroy()
     {
         Time.timeScale = 1f;
+        TalismoriaUnit.OnAnyTalismoriaConvertedToDefigia -= HandleDefigiaCreated;
+        TalismoriaUnit.OnAnyTalismoriaSentToArquetopia -= HandleTalismoriaReturnedToPool;
 
         if (RelationshipPoolManager.Instance != null)
         {
             RelationshipPoolManager.Instance.OnPoolUpdated -= HandlePoolUpdated;
             RelationshipPoolManager.Instance.OnUnitMoodChanged -= HandleUnitMoodChanged;
-            RelationshipPoolManager.Instance.OnPoolExhausted -= HandlePoolExhausted;
+            RelationshipPoolManager.Instance.OnVictoryCountersUpdated -= HandleVictoryCountersUpdated;
+            RelationshipPoolManager.Instance.OnMatchEnded -= HandleMatchEnded;
         }
     }
 
     private void Update()
     {
-        // Tecla Escape para abrir/cerrar Pausa y Reinicio rapido
         if (!isDemoEnded && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
         {
             if (isPaused) ResumeGame();
@@ -117,21 +125,45 @@ public class DemoFlowUI : MonoBehaviour
         }
     }
 
+    private void HandleVictoryCountersUpdated(RelationshipPoolManager.VictoryCounters c)
+    {
+        if (victoryCounterText != null)
+        {
+            victoryCounterText.text =
+                $"Arquetopia P1: {c.playerArquetopia}/{c.winThreshold}  |  Defigias P1: {c.playerDefigias}/{c.winThreshold}";
+        }
+    }
+
+    private void HandleDefigiaCreated(TalismoriaUnit talismoria)
+    {
+        string side = talismoria.IsEnemy() ? "Rival" : "P1";
+        string emo = talismoria.MaterializedEmotype != null ? talismoria.MaterializedEmotype.name : "Talismoria";
+        ShowToast($"DEFIGIA ({side})\n{emo} se convirtio en estatua");
+    }
+
+    private void HandleTalismoriaReturnedToPool(TalismoriaUnit talismoria)
+    {
+        string side = talismoria.IsEnemy() ? "Rival" : "P1";
+        string emo = talismoria.MaterializedEmotype != null ? talismoria.MaterializedEmotype.name : "Talismoria";
+        ShowToast($"TALISMORIA DESATADA ({side})\n{emo} regresa a la Relacion");
+    }
+
     private void HandleUnitMoodChanged(RelationshipPoolManager.MoodChangeInfo info)
     {
-        string stateLabel = info.wasMaterialized ? "MATERIALIZACION" : "ARQUETOPIA";
+        string stateLabel = info.wasMaterialized ? "MATERIALIZACION (Talismoria)" : "ARQUETOPIA";
         string prevName = info.previousEmotype != null ? info.previousEmotype.name : info.unit.name;
         string msg = info.newEmotype != null
-            ? $"{stateLabel} ({prevName})\nCambio de animo -> {info.newEmotype.name} (Pool: {info.remainingInPool})"
-            : $"{stateLabel} ({prevName})\nPool de relacion agotada";
+            ? $"{stateLabel} ({prevName})\nCambio de animo -> {info.newEmotype.name}"
+            : $"{stateLabel} ({prevName})\nSin mas genitos en la pool";
 
         ShowToast(msg);
     }
 
-    private void HandlePoolExhausted()
+    private void HandleMatchEnded(bool playerWon, string reason)
     {
         isDemoEnded = true;
-        PauseGame("RELACION COMPLETADA");
+        string header = playerWon ? "VICTORIA" : "DERROTA";
+        PauseGame($"{header}\n{reason}");
         if (resumeButton != null) resumeButton.gameObject.SetActive(false);
     }
 

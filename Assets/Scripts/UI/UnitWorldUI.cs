@@ -10,35 +10,10 @@ public class UnitWorldUI : MonoBehaviour
     [SerializeField] private Unit unit;
     [SerializeField] private Image healthBarImage;
     [SerializeField] private HealthSystem healthSystem;
-    
 
-    private void Start()
+    private void Awake()
     {
-        Unit.OnAnyActionPointsChanged += Unit_OnAnyActionPointsChanged;
-        healthSystem.OnDamaged += HealthSystem_OnDamaged;
-        
-        UpdatePointsTexts();
-        UpdateHealthBar();
-    }
-
-    private void UpdatePointsTexts()
-    {
-        movePointsText.text = unit.GetMovePoints().ToString();
-        actionPointsText.text = unit.GetActionPoints().ToString();
-    }
-
-    private void UpdateHealthBar()
-    {
-        healthBarImage.fillAmount = healthSystem.GetHealthNormalized();
-    }
-    
-    private void Unit_OnAnyActionPointsChanged(object sender, EventArgs e)
-    {
-        UpdatePointsTexts();
-    }
-    
-    private void HealthSystem_OnDamaged(object sender, EventArgs e)
-    {
-        UpdateHealthBar();
+        // #7: Eliminar UI flotante sobre las cabezas de los personajes (ahora toda la info vive en el HUD superior derecho)
+        gameObject.SetActive(false);
     }
 }

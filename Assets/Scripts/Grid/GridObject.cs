@@ -21,7 +21,7 @@ public class GridObject
         switch (tileType)
         {
             case TileType.Octagon:
-                maxUnitCount = 3;
+                maxUnitCount = 2;
                 break;
             case TileType.Rhombus:
                 maxUnitCount = 1;

@@ -53,5 +53,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 0b9be4386c157684d8137b1795a5f721, type: 2}
   - {fileID: 11400000, guid: 54725de0c8d88c649bf0c84f611cc91d, type: 2}
   enemyCosmicEmotype: {fileID: 11400000, guid: 95ff451bed1e6734ea5bd370d9931245, type: 2}
+  playerTalismoriaPrefab: {fileID: 8261108682759184691, guid: 8b7550ef0f47da0c1016c41043450fc0, type: 3}
+  enemyTalismoriaPrefab: {fileID: 8261108682759184691, guid: 2de788e16af01c5065c957d2fc07dd6d, type: 3}
   assignInitialFromPoolOnStart: 1
   recyclePoolWhenEmpty: 0
+  winThresholdOverride: 0

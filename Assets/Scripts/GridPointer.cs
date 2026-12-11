@@ -1,20 +1,19 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 public class GridPointer : MonoBehaviour
 {
     public static GridPointer Instance { get; private set; }
 
     [SerializeField] private LayerMask mousePlaneLayer;
-    
+
     private GridPosition currentGridPosition;
     private Vector2 lastMousePosition;
     private float pointerMoveTimer;
     private const float POINTER_MOVE_SPEED = 0.15f;
 
     private LevelGrid activeGrid;
-    
+
     private void Awake()
     {
         if (Instance != null)
@@ -27,12 +26,10 @@ public class GridPointer : MonoBehaviour
 
     private void Start()
     {
-        // Grid inicial
         activeGrid = LevelGrid.Instance;
         currentGridPosition = new GridPosition(activeGrid.GetWidth() / 2, activeGrid.GetHeight() / 2);
         UpdatePointerPosition();
 
-        // Escuchamos el cambio reactivo de grid
         if (UnitActionSystem.Instance != null)
         {
             UnitActionSystem.Instance.OnActiveGridChanged += HandleActiveGridChanged;
@@ -46,29 +43,34 @@ public class GridPointer : MonoBehaviour
 
     void Update()
     {
+        if (activeGrid == null || Camera.main == null) return;
+
         Vector2 currentMousePosition = InputManager.Instance.GetMouseScreenPosition();
-        
-        // Prioridad 1: Ratón
+
+        // Prioridad 1: Raton usando plano matematico exacto de la activeGrid (funciona igual en Normal y Toroidal sin bloquearse por colliders)
         if (Vector2.Distance(currentMousePosition, lastMousePosition) > 0.5f)
         {
             Ray ray = Camera.main.ScreenPointToRay(currentMousePosition);
-            if (Physics.Raycast(ray, out RaycastHit hit, float.MaxValue, mousePlaneLayer))
+            Plane gridPlane = new Plane(Vector3.up, activeGrid.transform.position);
+
+            if (gridPlane.Raycast(ray, out float enter))
             {
-                GridPosition targetPosition = activeGrid.GetGridPosition(hit.point);
+                Vector3 hitPoint = ray.GetPoint(enter);
+                GridPosition targetPosition = activeGrid.GetGridPosition(hitPoint);
                 if (activeGrid.IsValidGridPosition(targetPosition))
                 {
                     currentGridPosition = targetPosition;
                 }
             }
         }
-        // Prioridad 2: Mando/Teclado (8 Direcciones relativo a la cámara activa)
+        // Prioridad 2: Mando/Teclado
         else
         {
             pointerMoveTimer -= Time.deltaTime;
             if (pointerMoveTimer <= 0f)
             {
                 Vector2 pointerInput = InputManager.Instance.GetPointerMoveVector();
-                
+
                 if (pointerInput.sqrMagnitude > 0.1f)
                 {
                     pointerMoveTimer = POINTER_MOVE_SPEED;
@@ -76,7 +78,7 @@ public class GridPointer : MonoBehaviour
                     Vector3 cameraForward = Camera.main.transform.forward;
                     cameraForward.y = 0;
                     cameraForward.Normalize();
-                    
+
                     Vector3 cameraRight = Camera.main.transform.right;
                     cameraRight.y = 0;
                     cameraRight.Normalize();
@@ -97,6 +99,10 @@ public class GridPointer : MonoBehaviour
                     foreach (GridPosition offset in neighborOffsets)
                     {
                         GridPosition neighborPos = currentGridPosition + offset;
+                        if (activeGrid is ToroidLevelGrid toroid)
+                        {
+                            neighborPos = toroid.GetWrappedGridPosition(neighborPos);
+                        }
                         if (!activeGrid.IsValidGridPosition(neighborPos)) continue;
 
                         Vector3 neighborWorldPos = activeGrid.GetWorldPosition(neighborPos);
@@ -110,7 +116,7 @@ public class GridPointer : MonoBehaviour
                         }
                     }
 
-                    if (bestAlignment > 0.38f) 
+                    if (bestAlignment > 0.38f)
                     {
                         currentGridPosition = bestNeighbor;
                     }
@@ -128,15 +134,16 @@ public class GridPointer : MonoBehaviour
 
     private void UpdatePointerPosition()
     {
+        if (activeGrid == null) return;
         Vector3 targetWorldPos = activeGrid.GetWorldPosition(currentGridPosition);
         transform.position = Vector3.Lerp(transform.position, targetWorldPos, Time.deltaTime * 20f);
     }
-    
+
     public void RefreshGridContext(LevelGrid newGrid)
     {
+        if (newGrid == null) return;
         activeGrid = newGrid;
 
-        // Aseguramos que la posición sea válida en el nuevo grid
         if (!activeGrid.IsValidGridPosition(currentGridPosition))
         {
             currentGridPosition = new GridPosition(activeGrid.GetWidth() / 2, activeGrid.GetHeight() / 2);
@@ -149,7 +156,7 @@ public class GridPointer : MonoBehaviour
 
     public void SnapToGridPosition(GridPosition newGridPosition)
     {
-        if (activeGrid.IsValidGridPosition(newGridPosition))
+        if (activeGrid != null && activeGrid.IsValidGridPosition(newGridPosition))
         {
             currentGridPosition = newGridPosition;
             transform.position = activeGrid.GetWorldPosition(currentGridPosition);

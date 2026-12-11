@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -9,6 +10,7 @@ public class UnitActionSystem : MonoBehaviour
     public static UnitActionSystem Instance { get; private set; }
 
     public event EventHandler OnSelectedUnitChanged;
+    public event EventHandler OnInspectedUnitChanged;
     public event EventHandler OnSelectedActionChanged;
     public event EventHandler<bool> OnBusyChanged;
     public event EventHandler OnActionStarted;
@@ -17,12 +19,13 @@ public class UnitActionSystem : MonoBehaviour
     [SerializeField] private Unit selectedUnit;
     [SerializeField] private LayerMask unitLayer;
 
+    private Unit inspectedEnemyUnit;
     private BaseAction selectedAction;
-    private int currentActionIndex = 0; // Registra el índice de la acción seleccionada con el mando
+    private int currentActionIndex = 0;
     private bool isBusy;
 
     [Header("Grid Context Warp")]
-    private LevelGrid currentActiveGrid; // El mapa que el jugador está operando actualmente
+    private LevelGrid currentActiveGrid;
 
     public LevelGrid GetCurrentActiveGrid() => currentActiveGrid;
 
@@ -39,154 +42,176 @@ public class UnitActionSystem : MonoBehaviour
 
     private void Start()
     {
-        // Al arrancar el juego, por defecto el jugador opera en la Grid Normal
         currentActiveGrid = LevelGrid.Instance;
 
+        if (selectedUnit == null)
+        {
+            selectedUnit = FindDefaultFriendlyUnitOnPlane(GridType.Normal);
+        }
         SetSelectedUnit(selectedUnit);
 
-        // Suscripción al cambio de plano de la cámara
+        if (selectedUnit == null)
+        {
+            // Respaldo de 1 frame por si UnitManager registra unidades despues de Start()
+            StartCoroutine(EnsureInitialSelectionRoutine());
+        }
+
         if (CameraManager.Instance != null)
         {
             CameraManager.Instance.OnPlaneChanged += HandlePlaneChanged;
         }
     }
 
+    private IEnumerator EnsureInitialSelectionRoutine()
+    {
+        yield return null;
+        if (selectedUnit == null)
+        {
+            GridType plane = currentActiveGrid is ToroidLevelGrid ? GridType.Toroid : GridType.Normal;
+            Unit defaultUnit = FindDefaultFriendlyUnitOnPlane(plane);
+            if (defaultUnit != null)
+            {
+                SetSelectedUnit(defaultUnit);
+            }
+        }
+    }
+
     private void Update()
     {
-        // candado del Turno del Jugador e Interfaz de Usuario (UI)
         if (!TurnSystem.Instance.IsPlayerTurn()) return;
-        if (EventSystem.current.IsPointerOverGameObject()) return;
+        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
 
-        // --- NUEVO CANDADO INTELIGENTE (SEMI-BUSY) ---
         if (isBusy)
         {
-            // Si el sistema está ocupado, revisamos si la acción actual está esperando selección de blanco (Fase de Aiming)
             if (selectedAction != null && selectedAction.IsAwaitingTargetSelection())
             {
-                // ¡EXCEPCIÓN VIP! El juego está Busy, pero permitimos EXCLUSIVAMENTE el ciclado de objetivos
-                // y la segunda confirmación para disparar.
                 if (HandleTargetOrUnitCycling()) return;
                 if (TryHandleSelectedAction()) return;
             }
-
-            // Si está Busy y la acción NO está esperando objetivo (ej: la bala ya va volando o el personaje se está moviendo),
-            // bloqueamos por completo el input como siempre.
             return;
         }
 
-        // --- FLUJO LIBRE DEL JUEGO (CUANDO ISBUSY ES FALSO) ---
-
-        // 1. Ciclar entre las acciones disponibles de la unidad (Arriba/Abajo)
         if (HandleActionCycling()) return;
-
-        // 2. Ciclar unidades aliadas de forma global (L1/R1 fuera de combate)
         if (HandleTargetOrUnitCycling()) return;
-
-        // 3. Confirmar casilla táctica / Iniciar acción (Primer clic / Botón A)
         if (TryHandleSelectedAction()) return;
-
-        // 4. Seleccionar una unidad directamente en la grid
         if (TryHandleUnitSelection()) return;
 
-        // 5. Deseleccionar si confirmamos en el vacío
-        if (InputManager.Instance.WasConfirmPressedThisFrame() && selectedUnit != null)
+        // #8 y #21: Click en espacio vacio quita la inspeccion del enemigo y mantiene siempre seleccionado al Emotista/Arconte propio
+        if (InputManager.Instance.WasConfirmPressedThisFrame())
         {
-            SetSelectedUnit(null);
+            ClearInspectedEnemyUnit();
+
+            GridType plane = currentActiveGrid is ToroidLevelGrid ? GridType.Toroid : GridType.Normal;
+            Unit defaultUnit = FindDefaultFriendlyUnitOnPlane(plane);
+            if (defaultUnit != null && defaultUnit != selectedUnit)
+            {
+                SetSelectedUnit(defaultUnit);
+            }
+            else if (selectedUnit != null && selectedAction != null)
+            {
+                SetSelectedAction(null);
+            }
         }
     }
 
     private void HandlePlaneChanged(GridType targetPlane)
     {
-        LevelGrid targetGrid = (targetPlane == GridType.Normal) ? LevelGrid.Instance : ToroidLevelGrid.Instance;
+        LevelGrid targetGrid = (targetPlane == GridType.Normal)
+            ? LevelGrid.Instance
+            : (LevelGrid)ToroidLevelGrid.ToroidInstance;
+
         SetCurrentActiveGrid(targetGrid);
     }
 
     public void SetCurrentActiveGrid(LevelGrid newGrid)
     {
-        if (currentActiveGrid == newGrid || newGrid == null) return;
+        if (newGrid == null) return;
 
         currentActiveGrid = newGrid;
-
-        // Notificamos al puntero y a cualquier otro listener (UI, selección, etc.)
+        ClearInspectedEnemyUnit();
         OnActiveGridChanged?.Invoke(currentActiveGrid);
 
-        // Deseleccionar unidad
-        SetSelectedUnit(null);
+        GridType plane = (currentActiveGrid is ToroidLevelGrid) ? GridType.Toroid : GridType.Normal;
+        Unit autoUnit = FindDefaultFriendlyUnitOnPlane(plane);
+        SetSelectedUnit(autoUnit);
+
+        if (autoUnit != null && GridPointer.Instance != null)
+        {
+            GridPointer.Instance.SnapToGridPosition(autoUnit.GetGridPosition());
+        }
+    }
+
+    public Unit FindDefaultFriendlyUnitOnPlane(GridType plane)
+    {
+        if (UnitManager.Instance == null) return null;
+
+        // Prioridad 1: unidad principal (no Talismoria, no Defigia) del jugador en ese plano
+        foreach (Unit u in UnitManager.Instance.GetFriendlyUnitList())
+        {
+            if (u != null && !u.IsDefigia && !u.IsTalismoria && u.GetCurrentGridType() == plane)
+                return u;
+        }
+
+        // Prioridad 2: cualquier unidad aliada viva en ese plano
+        foreach (Unit u in UnitManager.Instance.GetFriendlyUnitList())
+        {
+            if (u != null && !u.IsDefigia && u.GetCurrentGridType() == plane)
+                return u;
+        }
+
+        return null;
     }
 
     private bool HandleActionCycling()
     {
         int direction = 0;
 
-        // Evaluamos tus nuevos métodos del InputManager para el mando/teclado
-        if (InputManager.Instance.WasCycleUpPressed()) direction = -1;    // Dirección hacia arriba en la barra
-        if (InputManager.Instance.WasCycleDownPressed()) direction = 1;   // Dirección hacia abajo en la barra
+        if (InputManager.Instance.WasCycleUpPressed()) direction = -1;
+        if (InputManager.Instance.WasCycleDownPressed()) direction = 1;
 
-        // Si no se presionó ningún botón de ciclo, salimos de inmediato
-        if (direction == 0) return false;
+        if (direction == 0 || selectedUnit == null) return false;
 
-        // Si no hay unidad seleccionada, no podemos ciclar acciones
-        if (selectedUnit == null) return false;
-
-        // Obtenemos el array de acciones que tiene la unidad seleccionada actualmente
         BaseAction[] unitActionArray = selectedUnit.GetBaseActionArray();
-
-        // Si la unidad por alguna razón no tiene acciones (seguridad), salimos
         if (unitActionArray == null || unitActionArray.Length == 0) return false;
 
-        // Calculamos el nuevo índice usando la magia matemática del ciclo infinito
         currentActionIndex = (currentActionIndex + direction + unitActionArray.Length) % unitActionArray.Length;
-
-        // Hacemos el cambio oficial de la acción activa en el sistema
-        BaseAction nextAction = unitActionArray[currentActionIndex];
-        SetSelectedAction(nextAction);
-
-        // Retornamos true porque el input fue consumido con éxito
+        SetSelectedAction(unitActionArray[currentActionIndex]);
         return true;
     }
 
-    // 1. EL ORQUESTADOR: Este método debe ir en tu Update()
     private bool HandleTargetOrUnitCycling()
     {
         int cycleDirection = 0;
 
-        // Leemos el input una sola vez aquí arriba
         if (InputManager.Instance.WasCycleRightPressed()) cycleDirection = 1;
         else if (InputManager.Instance.WasCycleLeftPressed()) cycleDirection = -1;
 
-        if (cycleDirection == 0) return false; // Si no se presionó nada, no hacemos nada
+        if (cycleDirection == 0) return false;
 
-        // Evaluamos el contexto: ¿Estamos apuntando a algo o ciclando unidades?
-        // Si la acción activa dice que necesita elegir un objetivo, le cedemos el control
         if (selectedAction != null && selectedAction.IsAwaitingTargetSelection())
         {
-            // Pasamos el control a la acción actual
             selectedAction.CycleTarget(cycleDirection);
-            return true; // El input fue consumido
+            return true;
         }
 
-        // Si no, ciclado global de unidades
         return CycleFriendlyUnitsGlobal(cycleDirection);
     }
 
-    // 2. MÉTODO ADAPTADO: Ahora recibe la dirección (+1 o -1)
     private bool CycleFriendlyUnitsGlobal(int direction)
     {
-        List<Unit> friendlyUnits = UnitManager.Instance.GetFriendlyUnitList();
-        if (friendlyUnits == null || friendlyUnits.Count == 0) return false;
+        GridType activePlane = (currentActiveGrid is ToroidLevelGrid) ? GridType.Toroid : GridType.Normal;
+        List<Unit> friendlyUnits = UnitManager.Instance.GetFriendlyUnitList()
+            .Where(u => u != null && !u.IsDefigia && u.GetCurrentGridType() == activePlane)
+            .ToList();
+
+        if (friendlyUnits.Count == 0) return false;
 
         int currentIndex = friendlyUnits.IndexOf(selectedUnit);
-
-        // MÁGIA MATEMÁTICA: 
-        // Al usar 'direction' (+1 o -1) podemos hacerlo en una sola línea.
-        // Sumamos friendlyUnits.Count antes de hacer el módulo (%) para evitar 
-        // que C# nos devuelva índices negativos cuando direction es -1.
         currentIndex = (currentIndex + direction + friendlyUnits.Count) % friendlyUnits.Count;
 
         Unit nextUnit = friendlyUnits[currentIndex];
         SetSelectedUnit(nextUnit);
 
-        // Hacemos que el puntero salte hacia la unidad que acabamos de seleccionar
         if (GridPointer.Instance != null)
         {
             GridPointer.Instance.SnapToGridPosition(nextUnit.GetGridPosition());
@@ -199,13 +224,8 @@ public class UnitActionSystem : MonoBehaviour
     {
         if (!InputManager.Instance.WasConfirmPressedThisFrame()) return false;
 
-        // Obtenemos la posición lógica de la cuadrícula
         GridPosition pointerGridPosition = GridPointer.Instance.GetGridPosition();
 
-        // =================================================================
-        // MOMENTO B (PASO 4 DEL FLUJO): SEGUNDA CONFIRMACIÓN (EL DISPARO)
-        // =================================================================
-        // Si ya hay una acción activa y está en modo Semi-Busy esperando objetivo...
         if (selectedAction != null && selectedAction.IsAwaitingTargetSelection())
         {
             if (TryConfirmAwaitingAction(selectedAction))
@@ -214,23 +234,15 @@ public class UnitActionSystem : MonoBehaviour
             }
         }
 
-        // =================================================================
-        // MOMENTO A (PASO 1 Y 2 DEL FLUJO): PRIMERA CONFIRMACIÓN (LA CASILLA)
-        // =================================================================
-        // Si no estamos ejecutando nada aún (la acción no está activa físicamente)...
         if (selectedUnit != null && selectedAction != null && !selectedAction.IsActionActive())
         {
-            // Validamos que la casilla seleccionada por el puntero sea elegible para la acción
             if (selectedAction.IsValidActionGridPosition(pointerGridPosition))
             {
-                // Intentamos cobrar los puntos de acción/movimiento
                 if (selectedUnit.TrySpendActionPointsOrMovePointsToTakeActionOrMove(selectedAction))
                 {
-                    SetBusy(); // Activamos el estado Busy del sistema inmediatamente
-
-                    // Iniciamos la acción física (esto pondrá a ShootAction en State.Aiming)
+                    ClearInspectedEnemyUnit();
+                    SetBusy();
                     selectedAction.TakeAction(pointerGridPosition, UnsetBusy);
-
                     OnActionStarted?.Invoke(this, EventArgs.Empty);
                     return true;
                 }
@@ -239,8 +251,7 @@ public class UnitActionSystem : MonoBehaviour
 
         return false;
     }
-    
-    // Maneja la confirmación secundaria de acciones en fase de apuntado/espera
+
     private bool TryConfirmAwaitingAction(BaseAction action)
     {
         switch (action)
@@ -249,8 +260,6 @@ public class UnitActionSystem : MonoBehaviour
             case HealAction healAction when healAction.ConfirmSelectedTarget():
             case RotateEnergyAction rotateEnergyAction when rotateEnergyAction.ConfirmRotation():
                 return true;
-
-            // NOTA DE EXPANSION: Aquí añadir a futuro las otras acciones (ej: SwordAction, etc.)
             default:
                 return false;
         }
@@ -260,38 +269,46 @@ public class UnitActionSystem : MonoBehaviour
     {
         if (!InputManager.Instance.WasConfirmPressedThisFrame()) return false;
 
-        // 1. Obtener la casilla seleccionada dependiendo del control activo.
-        GridPosition targetGridPosition = InputManager.Instance.IsUsingMouse()
-            ? currentActiveGrid.GetGridPosition(MouseWorld.GetPosition())
-            : GridPointer.Instance.GetGridPosition();
-
-        // 2. Buscar unidades en esa casilla
+        GridPosition targetGridPosition = GridPointer.Instance.GetGridPosition();
         List<Unit> unitsOnTile = currentActiveGrid.GetUnitListAtGridPosition(targetGridPosition);
 
-        // Si no hay unidades en la casilla, devolvemos false para que el UnitActionSystem 
-        // sepa que puede intentar ejecutar una acción o deseleccionar.
         if (unitsOnTile == null || unitsOnTile.Count == 0)
         {
             return false;
         }
 
-        // 3. Lógica de selección y ciclado
-        // Filtramos solo las unidades amigas
-        List<Unit> friendlyUnits = unitsOnTile.Where(unit => !unit.IsEnemy()).ToList();
+        List<Unit> friendlyUnits = unitsOnTile.Where(u => u != null && !u.IsEnemy() && !u.IsDefigia).ToList();
 
         if (friendlyUnits.Count > 0)
         {
-            // Si la unidad que ya tenemos seleccionada está en esta casilla, pasamos a la siguiente
+            ClearInspectedEnemyUnit();
+
             if (selectedUnit != null && friendlyUnits.Contains(selectedUnit))
             {
                 int currentIndex = friendlyUnits.IndexOf(selectedUnit);
-                int nextIndex = (currentIndex + 1) % friendlyUnits.Count; // Vuelve al inicio si llega al final
+                int nextIndex = (currentIndex + 1) % friendlyUnits.Count;
                 SetSelectedUnit(friendlyUnits[nextIndex]);
             }
             else
             {
-                // Si es una casilla nueva o no teníamos nada seleccionado, elegimos la primera
                 SetSelectedUnit(friendlyUnits[0]);
+            }
+            return true;
+        }
+
+        // #8: Click en una unidad enemiga la inspecciona en el Infobox superior derecho sin perder la seleccion propia
+        List<Unit> enemyUnits = unitsOnTile.Where(u => u != null && u.IsEnemy()).ToList();
+        if (enemyUnits.Count > 0)
+        {
+            if (inspectedEnemyUnit != null && enemyUnits.Contains(inspectedEnemyUnit) && enemyUnits.Count > 1)
+            {
+                int currentIndex = enemyUnits.IndexOf(inspectedEnemyUnit);
+                int nextIndex = (currentIndex + 1) % enemyUnits.Count;
+                SetInspectedEnemyUnit(enemyUnits[nextIndex]);
+            }
+            else
+            {
+                SetInspectedEnemyUnit(enemyUnits[0]);
             }
             return true;
         }
@@ -311,18 +328,39 @@ public class UnitActionSystem : MonoBehaviour
         OnBusyChanged?.Invoke(this, isBusy);
     }
 
-    private void SetSelectedUnit(Unit unit)
+    public void SetSelectedUnit(Unit unit)
     {
         selectedUnit = unit;
+        ClearInspectedEnemyUnit();
         SetSelectedAction(null);
         OnSelectedUnitChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public Unit GetSelectedUnit() => selectedUnit;
 
+    public void SetInspectedEnemyUnit(Unit enemyUnit)
+    {
+        if (inspectedEnemyUnit == enemyUnit) return;
+        inspectedEnemyUnit = enemyUnit;
+        OnInspectedUnitChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ClearInspectedEnemyUnit()
+    {
+        if (inspectedEnemyUnit == null) return;
+        inspectedEnemyUnit = null;
+        OnInspectedUnitChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public Unit GetInspectedEnemyUnit() => inspectedEnemyUnit;
+
     public void SetSelectedAction(BaseAction action)
     {
         selectedAction = action;
+        if (action != null)
+        {
+            ClearInspectedEnemyUnit();
+        }
         OnSelectedActionChanged?.Invoke(this, EventArgs.Empty);
     }
 

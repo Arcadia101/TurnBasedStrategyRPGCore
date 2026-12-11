@@ -44,7 +44,6 @@ public class EnemyAI : MonoBehaviour
                     }
                     else
                     {
-                        // No enemies have actions to take, end turn.
                         TurnSystem.Instance.NextTurn();
                     }
                 }
@@ -73,8 +72,7 @@ public class EnemyAI : MonoBehaviour
     {
         foreach (Unit enemyUnit in UnitManager.Instance.GetEnemyUnitList())
         {
-            // Ignorar unidades que son clones espejo
-            if (enemyUnit.IsMirrorClone)
+            if (enemyUnit == null || enemyUnit.IsMirrorClone || enemyUnit.IsDefigia)
             {
                 continue;
             }
@@ -94,13 +92,11 @@ public class EnemyAI : MonoBehaviour
 
         foreach (BaseAction baseAction in enemyUnit.GetBaseActionArray())
         {
-            // La IA solo usa Confrontar y Mover (ignora Shoot, Sword, Grenade, Rotate, Evade)
             if (baseAction is not ConfrontAction && baseAction is not MoveAction)
             {
                 continue;
             }
 
-            // Validar el recurso correcto segun la accion
             bool canAfford = (baseAction is MoveAction)
                 ? enemyUnit.CanSpendMovePointsToMove(baseAction)
                 : enemyUnit.CanSpendActionPointsToTakeAction(baseAction);
@@ -110,7 +106,6 @@ public class EnemyAI : MonoBehaviour
             EnemyAIAction testEnemyAIAction = baseAction.GetBestEnemyAIAction();
             if (testEnemyAIAction == null) continue;
 
-            // Prioridad absoluta a Confrontar si tiene un objetivo valido
             if (baseAction is ConfrontAction)
             {
                 testEnemyAIAction.actionValue += 1000;

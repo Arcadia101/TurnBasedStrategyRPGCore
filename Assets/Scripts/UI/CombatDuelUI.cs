@@ -29,15 +29,17 @@ public class CombatDuelUI : MonoBehaviour
     [SerializeField] private TextMeshProUGUI attackerKnotsText;
     [SerializeField] private Image attackerKnotsBar;
 
-    [Header("Feedback de Choque")]
+    [Header("Feedback de Choque / Desamparo")]
     [SerializeField] private GameObject clashFeedbackRoot;
     [SerializeField] private TextMeshProUGUI clashFeedbackText;
     [SerializeField] private float clashDisplaySeconds = 1.25f;
+    [SerializeField] private float desamparoStrikeDelay = 0.9f;
 
     private Unit currentAttacker;
     private Unit currentDefender;
     private bool isWaitingClashFeedback;
     private Coroutine clashRoutine;
+    private Coroutine desamparoRoutine;
 
     private void Awake()
     {
@@ -96,9 +98,17 @@ public class CombatDuelUI : MonoBehaviour
         if (clashFeedbackRoot != null)
             clashFeedbackRoot.SetActive(false);
 
+        bool enemyInitiated = currentAttacker != null && currentAttacker.IsEnemy();
+
+        // #17: Solo puedes retirarte si tu iniciaste la confrontacion
+        if (retreatButton != null)
+        {
+            retreatButton.gameObject.SetActive(!enemyInitiated);
+        }
+
         if (interactionTypeText != null)
         {
-            if (currentAttacker != null && currentAttacker.IsEnemy())
+            if (enemyInitiated)
             {
                 interactionTypeText.text = "TE CONFRONTAN (ELIGE DEFENSA)";
             }
@@ -136,8 +146,8 @@ public class CombatDuelUI : MonoBehaviour
         SetExpressionButtonsInteractable(false);
 
         string atkName = result.attackerGesture != null ? result.attackerGesture.GetGestureName() : "-";
-        string defName = result.defenderGesture != null ? result.defenderGesture.GetGestureName() : "Sin respuesta";
-        string mitText = result.wasMitigated ? " (Mitigado)" : "";
+        string defName = result.defenderGesture != null ? result.defenderGesture.GetGestureName() : "DESAMPARO (Sin respuesta)";
+        string mitText = result.wasMitigated ? " (Mitigado)" : " (Impacto completo)";
 
         if (clashFeedbackText != null)
         {
@@ -159,10 +169,20 @@ public class CombatDuelUI : MonoBehaviour
         yield return new WaitForSeconds(clashDisplaySeconds);
         isWaitingClashFeedback = false;
 
-        if (CombatDuelSession.Instance != null && CombatDuelSession.Instance.IsDuelActive())
+        if (CombatDuelSession.Instance == null || !CombatDuelSession.Instance.IsDuelActive())
+            yield break;
+
+        // #17: Si inicio la IA, ella decide si continua o cierra la confrontacion
+        if (currentAttacker != null && currentAttacker.IsEnemy())
         {
-            CombatDuelSession.Instance.PrepareNextRound();
+            if (!CombatDuelSession.Instance.ShouldEnemyContinueDuel())
+            {
+                CombatDuelSession.Instance.EndDuel();
+                yield break;
+            }
         }
+
+        CombatDuelSession.Instance.PrepareNextRound();
     }
 
     private void HandleDuelEnded()
@@ -171,6 +191,11 @@ public class CombatDuelUI : MonoBehaviour
         {
             StopCoroutine(clashRoutine);
             clashRoutine = null;
+        }
+        if (desamparoRoutine != null)
+        {
+            StopCoroutine(desamparoRoutine);
+            desamparoRoutine = null;
         }
 
         isWaitingClashFeedback = false;
@@ -199,18 +224,21 @@ public class CombatDuelUI : MonoBehaviour
 
         if (enemyIsAttacking)
         {
-            RuntimeGesture enemyAttackGesture = PickDefenderAutoGesture(currentAttacker);
+            RuntimeGesture enemyAttackGesture = PickAutoGesture(currentAttacker);
             CombatDuelSession.Instance.ResolveGestureClash(enemyAttackGesture, playerSelectedGesture);
         }
         else
         {
-            RuntimeGesture enemyDefenseGesture = PickDefenderAutoGesture(currentDefender);
+            RuntimeGesture enemyDefenseGesture = PickAutoGesture(currentDefender);
             CombatDuelSession.Instance.ResolveGestureClash(playerSelectedGesture, enemyDefenseGesture);
         }
     }
 
     private void OnRetreatClicked()
     {
+        // Seguridad extra: nunca permitir retirarse si inicio el enemigo
+        if (currentAttacker != null && currentAttacker.IsEnemy()) return;
+
         if (CombatDuelSession.Instance != null && CombatDuelSession.Instance.IsDuelActive())
         {
             CombatDuelSession.Instance.EndDuel();
@@ -227,10 +255,34 @@ public class CombatDuelUI : MonoBehaviour
             Destroy(child.gameObject);
         }
 
-        Unit playerUnit = currentAttacker.IsEnemy() ? currentDefender : currentAttacker;
+        bool enemyIsAttacking = currentAttacker.IsEnemy();
+        Unit playerUnit = enemyIsAttacking ? currentDefender : currentAttacker;
         if (playerUnit == null) return;
 
-        if (interactionTypeText != null && currentAttacker.IsEnemy())
+        bool playerHasPV = CombatDuelSession.HasAnyAvailableGesture(playerUnit);
+
+        // #19: Estado de DESAMPARO cuando la IA te confronta y no tienes PV
+        if (enemyIsAttacking && !playerHasPV)
+        {
+            expressionsContainer.gameObject.SetActive(false);
+
+            if (interactionTypeText != null)
+                interactionTypeText.text = "DESAMPARO - SIN PUNTOS DE VIGOR";
+
+            if (clashFeedbackText != null)
+                clashFeedbackText.text = "Sin puntos de vigor para defenderte.\nRecibes el ataque completo del rival...";
+
+            if (clashFeedbackRoot != null)
+                clashFeedbackRoot.SetActive(true);
+
+            if (desamparoRoutine != null) StopCoroutine(desamparoRoutine);
+            desamparoRoutine = StartCoroutine(ExecuteDesamparoHitRoutine());
+            return;
+        }
+
+        expressionsContainer.gameObject.SetActive(true);
+
+        if (interactionTypeText != null && enemyIsAttacking)
         {
             interactionTypeText.text = "TE CONFRONTAN (ELIGE DEFENSA)";
         }
@@ -256,6 +308,19 @@ public class CombatDuelUI : MonoBehaviour
         {
             EventSystem.current.SetSelectedGameObject(firstInteractable.gameObject);
         }
+    }
+
+    private IEnumerator ExecuteDesamparoHitRoutine()
+    {
+        isWaitingClashFeedback = true;
+        yield return new WaitForSeconds(desamparoStrikeDelay);
+        isWaitingClashFeedback = false;
+
+        if (CombatDuelSession.Instance == null || !CombatDuelSession.Instance.IsDuelActive())
+            yield break;
+
+        RuntimeGesture enemyAttackGesture = PickAutoGesture(currentAttacker);
+        CombatDuelSession.Instance.ResolveGestureClash(enemyAttackGesture, null);
     }
 
     private void SetExpressionButtonsInteractable(bool interactable)
@@ -316,10 +381,10 @@ public class CombatDuelUI : MonoBehaviour
         if (attackerKnotsText != null) attackerKnotsText.color = txtColor;
     }
 
-    private RuntimeGesture PickDefenderAutoGesture(Unit defender)
+    private RuntimeGesture PickAutoGesture(Unit unit)
     {
-        if (defender == null) return null;
-        HealthSystem hs = defender.GetComponent<HealthSystem>();
+        if (unit == null) return null;
+        HealthSystem hs = unit.GetComponent<HealthSystem>();
         if (hs == null) return null;
 
         foreach (RuntimeGesture gesture in hs.GetRuntimeGestures())

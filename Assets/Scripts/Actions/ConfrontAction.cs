@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -8,7 +8,6 @@ public class ConfrontAction : BaseAction
 
     public override void TakeAction(GridPosition gridPosition, Action onActionComplete)
     {
-        // 1. Buscamos específicamente una unidad del bando contrario en esa casilla y en el mismo plano
         targetUnit = null;
         foreach (Unit candidate in GetGridContext().GetUnitListAtGridPosition(gridPosition))
         {
@@ -26,17 +25,16 @@ public class ConfrontAction : BaseAction
             return;
         }
 
-        // 2. Registramos el objetivo en targetsInTile para CameraManager
         targetsInTile.Clear();
         targetsInTile.Add(targetUnit);
         currentTargetIndex = 0;
 
-        // 3. Disparamos ActionStart y arrancamos el duelo
         ActionStart(onActionComplete);
+
         CombatDuelSession.Instance.OnDuelEnded += HandleDuelEnded;
         CombatDuelSession.Instance.StartDuel(unit, targetUnit, CombatInteractionType.Confrontation);
     }
-    
+
     private void HandleDuelEnded()
     {
         CombatDuelSession.Instance.OnDuelEnded -= HandleDuelEnded;
@@ -63,7 +61,16 @@ public class ConfrontAction : BaseAction
 
     public override EnemyAIAction GetEnemyAIAction(GridPosition gridPosition)
     {
-        Unit target = GetGridContext().GetUnitAtGridPosition(gridPosition);
+        Unit target = null;
+        foreach (Unit candidate in GetGridContext().GetUnitListAtGridPosition(gridPosition))
+        {
+            if (candidate != null && candidate.IsEnemy() != unit.IsEnemy())
+            {
+                target = candidate;
+                break;
+            }
+        }
+
         int targetHealth = target != null ? target.GetComponent<HealthSystem>().GetHealth() : 0;
 
         return new EnemyAIAction

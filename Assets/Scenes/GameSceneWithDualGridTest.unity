@@ -2345,7 +2345,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3884391607846025773, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
       propertyPath: ActionPointsCost
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5721112675720794914, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
       propertyPath: m_Enabled
@@ -2418,10 +2418,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 6314060414634135025, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1833639422}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
 --- !u!1 &330585543
 GameObject:
@@ -3826,6 +3823,7 @@ MonoBehaviour:
   duelFocusLayerName: CombatFocus
   transitionDuration: 0.8
   elevationHeight: 8
+  duelRotateSpeed: 12
 --- !u!4 &618150393
 Transform:
   m_ObjectHideFlags: 0
@@ -5430,11 +5428,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5298822768718451988, guid: ab66cf914c5a4c9488b59aac535ebbbb, type: 3}
   m_PrefabInstance: {fileID: 1043320104}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &1051992803 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6314060414634135025, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
-  m_PrefabInstance: {fileID: 1091653735530270129}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &1055997267
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -5760,7 +5753,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5215987335940856980, guid: 223c84bb17deb6b469e89b799805673d, type: 3}
       propertyPath: maxMoveDistance
-      value: 8
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5614175865482481066, guid: 223c84bb17deb6b469e89b799805673d, type: 3}
       propertyPath: currentAspect
@@ -6138,11 +6131,6 @@ Transform:
   - {fileID: 752476939}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1257936282 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6314060414634135025, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
-  m_PrefabInstance: {fileID: 330274571}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1274586928
 GameObject:
   m_ObjectHideFlags: 0
@@ -7610,20 +7598,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ToroidMirrorIA
   bossUnitGrid1: {fileID: 148130857}
+  playerEmotistaGrid1: {fileID: 1995782174}
   cloneUnitGrid2: {fileID: 1619705688}
---- !u!114 &1833639422
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1257936282}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7add7d875f15dab44ac2d93045365d48, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RotateEnergyAction
-  ActionPointsCost: 0
 --- !u!1001 &1842975727
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -7890,7 +7866,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5215987335940856980, guid: 223c84bb17deb6b469e89b799805673d, type: 3}
       propertyPath: maxMoveDistance
-      value: 5
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5614175865482481066, guid: 223c84bb17deb6b469e89b799805673d, type: 3}
       propertyPath: currentAspect
@@ -8045,25 +8021,12 @@ MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 8261108682759184691, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
   m_PrefabInstance: {fileID: 1091653735530270129}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1051992803}
+  m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 18671f46db3de9e498a93065c2066127, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Unit
---- !u!114 &1995782200
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1051992803}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7add7d875f15dab44ac2d93045365d48, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RotateEnergyAction
-  ActionPointsCost: 0
 --- !u!1 &2040336877
 GameObject:
   m_ObjectHideFlags: 0
@@ -8945,7 +8908,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3884391607846025773, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
       propertyPath: ActionPointsCost
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5721112675720794914, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
       propertyPath: ActionPointsCost
@@ -9018,10 +8981,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 6314060414634135025, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1995782200}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: d2948c86b3689ce4398872bf1c57fe7a, type: 3}
 --- !u!4 &1594159597922232866 stripped
 Transform:
@@ -9513,8 +9473,8 @@ SceneRoots:
   - {fileID: 1324721471}
   - {fileID: 169247795}
   - {fileID: 378562776}
-  - {fileID: 1887680461}
   - {fileID: 330274571}
+  - {fileID: 1887680461}
   - {fileID: 1830360312}
   - {fileID: 618150393}
   - {fileID: 854781539}

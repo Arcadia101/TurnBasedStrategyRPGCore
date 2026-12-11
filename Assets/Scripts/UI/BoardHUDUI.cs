@@ -34,6 +34,7 @@ public class BoardHUDUI : MonoBehaviour
 
     private Unit trackedUnit;
     private HealthSystem trackedHealth;
+    private bool isInspectingEnemy;
 
     private void Awake()
     {
@@ -64,7 +65,8 @@ public class BoardHUDUI : MonoBehaviour
     {
         if (UnitActionSystem.Instance != null)
         {
-            UnitActionSystem.Instance.OnSelectedUnitChanged += HandleSelectedUnitChanged;
+            UnitActionSystem.Instance.OnSelectedUnitChanged += HandleDisplayedUnitChanged;
+            UnitActionSystem.Instance.OnInspectedUnitChanged += HandleDisplayedUnitChanged;
             UnitActionSystem.Instance.OnActionStarted += HandleAnyPointsChanged;
         }
 
@@ -88,20 +90,26 @@ public class BoardHUDUI : MonoBehaviour
             CombatDuelSession.Instance.OnDuelEnded += HandleDuelEnded;
         }
 
+        if (RelationshipPoolManager.Instance != null)
+        {
+            RelationshipPoolManager.Instance.OnUnitMoodChanged += HandleUnitMoodChanged;
+        }
+
         GridType initialPlane = CameraManager.Instance != null
             ? CameraManager.Instance.GetCurrentActivePlane()
             : GridType.Normal;
 
         ApplyPlaneTheme(initialPlane);
         RefreshTurnUI();
-        BindSelectedUnit();
+        BindDisplayedUnit();
     }
 
     private void OnDestroy()
     {
         if (UnitActionSystem.Instance != null)
         {
-            UnitActionSystem.Instance.OnSelectedUnitChanged -= HandleSelectedUnitChanged;
+            UnitActionSystem.Instance.OnSelectedUnitChanged -= HandleDisplayedUnitChanged;
+            UnitActionSystem.Instance.OnInspectedUnitChanged -= HandleDisplayedUnitChanged;
             UnitActionSystem.Instance.OnActionStarted -= HandleAnyPointsChanged;
         }
 
@@ -125,12 +133,25 @@ public class BoardHUDUI : MonoBehaviour
             CombatDuelSession.Instance.OnDuelEnded -= HandleDuelEnded;
         }
 
+        if (RelationshipPoolManager.Instance != null)
+        {
+            RelationshipPoolManager.Instance.OnUnitMoodChanged -= HandleUnitMoodChanged;
+        }
+
         UnsubscribeTrackedHealth();
     }
 
-    private void HandleSelectedUnitChanged(object sender, EventArgs e)
+    private void HandleDisplayedUnitChanged(object sender, EventArgs e)
     {
-        BindSelectedUnit();
+        BindDisplayedUnit();
+    }
+
+    private void HandleUnitMoodChanged(RelationshipPoolManager.MoodChangeInfo info)
+    {
+        if (info.unit == trackedUnit)
+        {
+            RefreshUnitInfo();
+        }
     }
 
     private void HandleAnyPointsChanged(object sender, EventArgs e)
@@ -152,7 +173,7 @@ public class BoardHUDUI : MonoBehaviour
     private void HandlePlaneChanged(GridType activePlane)
     {
         ApplyPlaneTheme(activePlane);
-        RefreshTurnUI();
+        RefreshTurnUI(activePlane);
     }
 
     private void HandleDuelStarted(Unit attacker, Unit defender, CombatInteractionType type)
@@ -164,16 +185,29 @@ public class BoardHUDUI : MonoBehaviour
     {
         if (hudRoot != null) hudRoot.SetActive(true);
         RefreshTurnUI();
-        RefreshUnitInfo();
+        BindDisplayedUnit();
     }
 
-    private void BindSelectedUnit()
+    private void BindDisplayedUnit()
     {
         UnsubscribeTrackedHealth();
 
-        trackedUnit = UnitActionSystem.Instance != null
-            ? UnitActionSystem.Instance.GetSelectedUnit()
+        Unit inspected = UnitActionSystem.Instance != null
+            ? UnitActionSystem.Instance.GetInspectedEnemyUnit()
             : null;
+
+        if (inspected != null)
+        {
+            isInspectingEnemy = true;
+            trackedUnit = inspected;
+        }
+        else
+        {
+            isInspectingEnemy = false;
+            trackedUnit = UnitActionSystem.Instance != null
+                ? UnitActionSystem.Instance.GetSelectedUnit()
+                : null;
+        }
 
         if (trackedUnit != null)
         {
@@ -218,7 +252,8 @@ public class BoardHUDUI : MonoBehaviour
 
         if (unitEmotypeNameText != null)
         {
-            unitEmotypeNameText.text = aspect != null ? aspect.name : trackedUnit.name;
+            string displayName = aspect != null ? aspect.name : trackedUnit.name;
+            unitEmotypeNameText.text = isInspectingEnemy ? $"{displayName} (Rival)" : displayName;
         }
 
         if (trackedHealth != null)
@@ -230,11 +265,27 @@ public class BoardHUDUI : MonoBehaviour
                 unitKnotsBarFill.fillAmount = trackedHealth.GetHealthNormalized();
         }
 
-        if (impulsesValueText != null)
-            impulsesValueText.text = $"Impulsos: {trackedUnit.GetMovePoints()}";
+        // #8: Al inspeccionar un enemigo mostramos solo Emotipo y Nudos (ocultamos Impulsos, Gestos y Solapamiento)
+        bool showFullStats = !isInspectingEnemy;
 
-        if (gesturesValueText != null)
-            gesturesValueText.text = $"Gestos: {trackedUnit.GetActionPoints()}";
+        if (impulsesBoxBg != null)
+            impulsesBoxBg.gameObject.SetActive(showFullStats);
+        else if (impulsesValueText != null)
+            impulsesValueText.gameObject.SetActive(showFullStats);
+
+        if (gesturesBoxBg != null)
+            gesturesBoxBg.gameObject.SetActive(showFullStats);
+        else if (gesturesValueText != null)
+            gesturesValueText.gameObject.SetActive(showFullStats);
+
+        if (showFullStats)
+        {
+            if (impulsesValueText != null)
+                impulsesValueText.text = $"Impulsos: {trackedUnit.GetMovePoints()}";
+
+            if (gesturesValueText != null)
+                gesturesValueText.text = $"Gestos: {trackedUnit.GetActionPoints()}";
+        }
 
         RefreshOverlapBadge();
     }
@@ -243,7 +294,7 @@ public class BoardHUDUI : MonoBehaviour
     {
         if (overlapBadgeRoot == null) return;
 
-        if (trackedUnit == null)
+        if (trackedUnit == null || isInspectingEnemy)
         {
             overlapBadgeRoot.SetActive(false);
             return;
@@ -253,12 +304,14 @@ public class BoardHUDUI : MonoBehaviour
         overlapBadgeRoot.SetActive(energy != null && energy.HasOverlappedEnergy);
     }
 
-    private void RefreshTurnUI()
+    private void RefreshTurnUI(GridType? planeOverride = null)
     {
         bool isPlayerTurn = TurnSystem.Instance == null || TurnSystem.Instance.IsPlayerTurn();
         int turnNumber = TurnSystem.Instance != null ? TurnSystem.Instance.GetTurnNumber() : 1;
-        bool isToroid = CameraManager.Instance != null &&
-                        CameraManager.Instance.GetCurrentActivePlane() == GridType.Toroid;
+        GridType currentPlane = planeOverride ?? (CameraManager.Instance != null
+            ? CameraManager.Instance.GetCurrentActivePlane()
+            : GridType.Normal);
+        bool isToroid = currentPlane == GridType.Toroid;
 
         if (turnNumberText != null)
         {

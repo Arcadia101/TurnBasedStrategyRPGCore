@@ -4,34 +4,33 @@ using UnityEngine;
 
 public class HealthSystem : MonoBehaviour
 {
-    // Eventos para la UI y la lógica de juego
-    public event EventHandler OnDamaged;           // Notifica cambios para actualizar barras/animaciones
-    public event EventHandler OnMoodDepleted;       // Llega a 0 -> Se envía a la Arquetopía
-    public event EventHandler OnMoodMaximized;      // Llega al Máximo -> Se Materializa
+    public event EventHandler OnDamaged;
+    public event EventHandler OnMoodDepleted;
+    public event EventHandler OnMoodMaximized;
 
-    [Header("Configuración Base")]
+    [Header("Configuracion Base")]
     [SerializeField] private int maxHealth = 100;
     private int health;
 
-    // Lista viva de gestos con sus usos en partida
     private List<RuntimeGesture> runtimeGestures = new List<RuntimeGesture>();
 
     private void Awake()
     {
         health = maxHealth / 2;
     }
-    
-    // Configura la salud y carga los gestos según el EmotypeData equipado
+
     public void SetupFromEmotype(EmotypeData emotypeData)
     {
         runtimeGestures.Clear();
 
         if (emotypeData == null) return;
 
-        maxHealth = emotypeData.GetMaxMoodValue();
-        health = emotypeData.GetInitialMoodValue();
+        // #20: Usar los nudos esenciales del Emotipo (los transferibles son vida extra para cosmicos en late game)
+        int essentialKnots = emotypeData.GetEssencials_Knots();
+        maxHealth = essentialKnots > 0 ? essentialKnots : Mathf.Max(1, emotypeData.GetMaxMoodValue());
+        // Inicia siempre en el punto medio (50%) entre 0 (Arquetopia) y maxHealth (Materializacion)
+        health = maxHealth / 2;
 
-        // Poblamos la lista de gestos disponibles en tiempo de ejecución
         foreach (GestureData gesture in emotypeData.GetAvailableGestures())
         {
             if (gesture != null)
@@ -42,16 +41,11 @@ public class HealthSystem : MonoBehaviour
 
         OnDamaged?.Invoke(this, EventArgs.Empty);
     }
-    
-    // Aplica reduccion (reduce los nudos hacia 0 / Arquetopía)
+
     public void Release(int damageAmount)
     {
         health -= damageAmount;
-
-        if (health < 0)
-        {
-            health = 0;
-        }
+        if (health < 0) health = 0;
 
         OnDamaged?.Invoke(this, EventArgs.Empty);
 
@@ -60,26 +54,30 @@ public class HealthSystem : MonoBehaviour
             OnMoodDepleted?.Invoke(this, EventArgs.Empty);
         }
     }
-    
-    // Aplica aumento (sube los nudos hacia el Máximo / Materialización)
+
     public void Restrain(int healAmount)
     {
         health += healAmount;
+        if (health > maxHealth) health = maxHealth;
 
-        if (health > maxHealth)
-        {
-            health = maxHealth;
-        }
-        
         OnDamaged?.Invoke(this, EventArgs.Empty);
-        
+
         if (health == maxHealth)
         {
             OnMoodMaximized?.Invoke(this, EventArgs.Empty);
         }
     }
-    
-    // Restaura todos los usos de los gestos (se llamará en turnos impares)
+
+    /// <summary>
+    /// Sincroniza el valor de nudos desde/hacia el reflejo toroidal sin disparar doble evento de limite.
+    /// </summary>
+    public void SyncHealthSilent(int newHealth, int newMaxHealth)
+    {
+        maxHealth = Mathf.Max(1, newMaxHealth);
+        health = Mathf.Clamp(newHealth, 0, maxHealth);
+        OnDamaged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void RestoreAllGestureUses()
     {
         foreach (RuntimeGesture gesture in runtimeGestures)
@@ -88,10 +86,9 @@ public class HealthSystem : MonoBehaviour
         }
     }
 
-    // --- GETTERS ---
     public int GetHealth() => health;
     public int GetMaxHealth() => maxHealth;
-    public float GetHealthNormalized() => (float)health / (float)maxHealth;
+    public float GetHealthNormalized() => maxHealth > 0 ? (float)health / (float)maxHealth : 0f;
     public List<RuntimeGesture> GetRuntimeGestures() => runtimeGestures;
     public bool IsAtBoundary() => health <= 0 || health >= maxHealth;
 }
